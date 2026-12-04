@@ -98,8 +98,6 @@
             color: var(--accent);
             border-color: var(--accent);
         }
-        .style-pills.two-col { grid-template-columns: 1fr 1fr; }
-
         /* Seletor de receitas exclusivo da V60 */
         #v60-recipe-controls { display: none; }
         .recipe-note {
@@ -115,6 +113,48 @@
             color: var(--dim);
         }
         .recipe-note strong { color: var(--accent); }
+
+        /* Tooltip de dica (hover no desktop, toque no celular) */
+        .tip { position: relative; display: inline-block; margin-left: 6px; vertical-align: middle; }
+        .tip-btn {
+            width: 18px;
+            height: 18px;
+            padding: 0;
+            border-radius: 50%;
+            border: 1px solid var(--accent);
+            background: transparent;
+            color: var(--accent);
+            font-size: 0.65rem;
+            font-weight: 800;
+            line-height: 16px;
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, monospace;
+        }
+        .tip-text {
+            position: absolute;
+            bottom: calc(100% + 8px);
+            left: 50%;
+            transform: translateX(-50%);
+            width: min(240px, 70vw);
+            background: #2a2a2a;
+            border: 1px solid var(--accent);
+            border-radius: 12px;
+            padding: 10px 12px;
+            font-size: 0.75rem;
+            font-weight: 500;
+            line-height: 1.4;
+            color: var(--text);
+            text-align: left;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.6);
+            z-index: 10;
+            opacity: 0;
+            visibility: hidden;
+            transition: opacity 0.15s;
+        }
+        .tip-text strong { color: var(--accent); }
+        .tip.open .tip-text { opacity: 1; visibility: visible; }
+        @media (hover: hover) {
+            .tip:hover .tip-text { opacity: 1; visibility: visible; }
+        }
 
         .size-grid {
             display: grid;
@@ -259,10 +299,10 @@
     <!-- Seletor de Receita (apenas V60) -->
     <div class="form-group" id="v60-recipe-controls">
         <label>Receita</label>
-        <div class="style-pills two-col" id="v60-recipes">
-            <button type="button" class="pill-btn active" data-recipe="custom" onclick="setV60Recipe('custom')">Custom</button>
-            <button type="button" class="pill-btn" data-recipe="tetsu46" onclick="setV60Recipe('tetsu46')">4:6</button>
-        </div>
+        <select id="v60-recipe" onchange="setV60Recipe(this.value)">
+            <option value="custom">Custom</option>
+            <option value="tetsu46">4:6 (Tetsu Kasuya)</option>
+        </select>
         <div class="recipe-note" id="v60-recipe-note"></div>
     </div>
 
@@ -428,14 +468,19 @@
     // ajustáveis; as quantidades vêm pré-preenchidas e as vertidas escalam com a água.
     const V60_RECIPES = {
         tetsu46: {
-            name: "4:6 · Tetsu Kasuya",
             defaultCoffee: 20, defaultVolume: 300, defaultRatio: 15,
             grind: "22 clks", temp: "92°C", time: "3:30",
             targets: [45, 90, 130, 160],
             finalSeconds: 210,
-            // 40% em 2 vertidas (50 + 70 → doçura/acidez) + 60% em 3 vertidas iguais (corpo)
+            // 40% em 2 vertidas (doçura/acidez) + 60% em 3 vertidas iguais (corpo).
+            // Padrão equilibrado: 1º ataque de 20% (60 ml em 300 ml).
             getSteps: (v, coffee) => [
-                { t: "0:00 (Vertida 1)", val: Math.round(v * 50 / 300) },
+                {
+                    t: "0:00 (Vertida 1)", val: Math.round(v * 0.2),
+                    tip: `O 1º ataque pode ter <strong>${Math.round(v * 50 / 300)} ml</strong> para um café mais doce ` +
+                         `ou <strong>${Math.round(v * 70 / 300)} ml</strong> para mais ácido. ` +
+                         `A 2ª vertida completa até ${Math.round(v * 0.4)} ml.`
+                },
                 { t: "0:45 (Vertida 2)", val: Math.round(v * 0.4) },
                 { t: "1:30 (Vertida 3)", val: Math.round(v * 0.6) },
                 { t: "2:10 (Vertida 4)", val: Math.round(v * 0.8) },
@@ -649,21 +694,40 @@
     }
 
     function renderV60Recipe() {
-        document.querySelectorAll('#v60-recipes .pill-btn').forEach(btn => {
-            btn.classList.toggle('active', btn.dataset.recipe === state.v60Recipe);
-        });
+        document.getElementById('v60-recipe').value = state.v60Recipe;
 
         const recipe = getActiveRecipe();
         const noteEl = document.getElementById('v60-recipe-note');
         if (recipe) {
-            noteEl.innerHTML = `<strong>${recipe.name}</strong><br>` +
-                `${recipe.defaultCoffee} g · ${recipe.defaultVolume} ml · 1:${recipe.defaultRatio} · ${recipe.temp}<br>` +
+            noteEl.innerHTML = `<strong>${recipe.defaultCoffee} g · ${recipe.defaultVolume} ml · 1:${recipe.defaultRatio} · ${recipe.temp}</strong><br>` +
                 `Tempos fixos da receita; as vertidas escalam com a água.`;
             noteEl.style.display = 'block';
         } else {
             noteEl.style.display = 'none';
         }
     }
+
+    function renderTip(html) {
+        return `<span class="tip">` +
+            `<button type="button" class="tip-btn" aria-label="Dica" aria-expanded="false" onclick="toggleTip(this)">i</button>` +
+            `<span class="tip-text" role="tooltip">${html}</span>` +
+            `</span>`;
+    }
+
+    function toggleTip(btn) {
+        const open = btn.parentElement.classList.toggle('open');
+        btn.setAttribute('aria-expanded', String(open));
+    }
+
+    // Toque fora do tooltip fecha (no celular não há hover)
+    document.addEventListener('click', (e) => {
+        document.querySelectorAll('.tip.open').forEach(tip => {
+            if (!tip.contains(e.target)) {
+                tip.classList.remove('open');
+                tip.querySelector('.tip-btn').setAttribute('aria-expanded', 'false');
+            }
+        });
+    });
 
     function setV60Recipe(recipeId) {
         if (recipeId !== 'custom' && !V60_RECIPES[recipeId]) return;
@@ -871,7 +935,7 @@
         document.getElementById('r-temp').innerText = conf.temp;
         document.getElementById('r-time').innerText = conf.time;
         document.getElementById('r-table').innerHTML = conf.getSteps(vol, coffee).map(s => `
-            <tr><td>${s.t}</td><td class="val">${s.val} ml</td></tr>
+            <tr><td>${s.t}${s.tip ? renderTip(s.tip) : ''}</td><td class="val">${s.val} ml</td></tr>
         `).join('');
         document.getElementById('results').style.display = 'block';
         resetTimer();
